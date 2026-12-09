@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Analyseur de stockage</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --fond: #f5f5f7; --carte: #fff; --texte: #1d1d1f; --doux: #6e6e73; --ligne: #e5e5ea;
+    --vert: #2e9d57; --orange: #d9822b; --rouge: #d64545; --bleu: #0a66d6; --survol: #f0f4fb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --fond: #161618; --carte: #222225; --texte: #f2f2f4; --doux: #9a9aa2; --ligne: #34343a;
+            --survol: #2a2f3a; --bleu: #4c9bff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+         background: var(--fond); color: var(--texte); padding-bottom: 80px; }
+  header { padding: 20px 28px 12px; }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  .barre { height: 12px; background: var(--ligne); border-radius: 6px; overflow: hidden; max-width: 620px; }
+  .barre > div { height: 100%; background: var(--bleu); }
+  .sous { color: var(--doux); font-size: 13px; margin-top: 6px; }
+  button { font: inherit; border: 1px solid var(--ligne); background: var(--carte); color: var(--texte);
+           border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button.principal { background: var(--bleu); border-color: var(--bleu); color: #fff; }
+  button.danger { background: var(--rouge); border-color: var(--rouge); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.petit { padding: 2px 8px; font-size: 12px; }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .alerte { background: #fff4e5; color: #7a4a00; border-radius: 10px; padding: 10px 14px; margin: 10px 28px 0;
+            max-width: 900px; }
+  @media (prefers-color-scheme: dark) { .alerte { background: #3a2a10; color: #ffd28a; } }
+  nav { display: flex; gap: 4px; padding: 0 28px; border-bottom: 1px solid var(--ligne); margin-top: 14px; }
+  nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+               padding: 10px 12px; color: var(--doux); }
+  nav button.actif { color: var(--texte); border-bottom-color: var(--bleu); font-weight: 600; }
+  .disposition { display: grid; grid-template-columns: 340px 1fr; gap: 20px; padding: 16px 28px; align-items: start; }
+  main { min-width: 0; }
+  aside { position: sticky; top: 12px; background: var(--carte); border-radius: 12px; padding: 16px 18px;
+          max-height: calc(100vh - 100px); overflow: auto; }
+  aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--doux); margin: 16px 0 4px; }
+  aside h2 { font-size: 16px; margin: 0 0 6px; word-break: break-all; }
+  aside p { margin: 0 0 4px; }
+  aside dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 6px 0 0; font-size: 13px; }
+  aside dt { color: var(--doux); } aside dd { margin: 0; word-break: break-all; }
+  .niveau { display: inline-block; border-radius: 6px; padding: 2px 8px; font-size: 12px; font-weight: 600; color: #fff; }
+  .niveau.vert { background: var(--vert); } .niveau.orange { background: var(--orange); } .niveau.rouge { background: var(--rouge); }
+  .risque { border-left: 3px solid var(--ligne); padding-left: 10px; }
+  .risque-vert { border-color: var(--vert); } .risque-orange { border-color: var(--orange); } .risque-rouge { border-color: var(--rouge); }
+  tr.choisi td { background: var(--survol); }
+  tr { cursor: default; }
+  @media (max-width: 900px) { .disposition { grid-template-columns: 1fr; } aside { position: static; } }
+  .intro { color: var(--doux); max-width: 900px; margin: 0 0 12px; }
+  .fil { margin-bottom: 10px; font-size: 13px; }
+  .fil a { color: var(--bleu); cursor: pointer; text-decoration: none; }
+  table { width: 100%; border-collapse: collapse; background: var(--carte); border-radius: 12px; overflow: hidden; }
+  td { padding: 8px 10px; border-top: 1px solid var(--ligne); vertical-align: top; }
+  tr:first-child td { border-top: 0; }
+  tr:hover td { background: var(--survol); }
+  td.c { width: 28px; } td.t { width: 110px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.a { width: 170px; text-align: right; white-space: nowrap; }
+  .nom { font-weight: 500; word-break: break-all; }
+  .nom.lien { color: var(--bleu); cursor: pointer; }
+  .chemin, .expl { color: var(--doux); font-size: 12px; word-break: break-all; }
+  .pastille { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .vert { background: var(--vert); } .orange { background: var(--orange); } .rouge { background: var(--rouge); }
+  .jauge { height: 3px; background: var(--bleu); opacity: .35; border-radius: 2px; margin-top: 4px; }
+  .badge { font-size: 11px; color: var(--doux); border: 1px solid var(--ligne); border-radius: 6px; padding: 0 5px; margin-left: 6px; }
+  .legende span { margin-right: 18px; }
+  #selection { position: fixed; left: 0; right: 0; bottom: 0; background: var(--carte); border-top: 1px solid var(--ligne);
+               padding: 12px 28px; display: none; align-items: center; gap: 14px; }
+  #fond-modal { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: none; align-items: center; justify-content: center; }
+  .modal { background: var(--carte); border-radius: 14px; padding: 22px; width: min(720px, 92vw); max-height: 85vh; overflow: auto; }
+  .modal h2 { margin: 0 0 10px; font-size: 18px; }
+  .modal ul { padding-left: 18px; font-size: 13px; }
+  .vide { color: var(--doux); padding: 20px; text-align: center; background: var(--carte); border-radius: 12px; }
+  .ok { color: var(--vert); } .ko { color: var(--rouge); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Analyseur de stockage</h1>
+  <div class="barre"><div id="barre-disque" style="width:0"></div></div>
+  <div class="sous" id="texte-disque">…</div>
+  <div class="actions">
+    <button class="principal" id="btn-scan">Scanner tout le Mac</button>
+    <span class="sous" id="progression"></span>
+  </div>
+  <div class="sous legende" style="margin-top:10px">
+    <span><i class="pastille vert"></i>Sans risque : régénéré automatiquement</span>
+    <span><i class="pastille orange"></i>À vérifier : tu perds des données ou réglages</span>
+    <span><i class="pastille rouge"></i>Système : suppression bloquée</span>
+  </div>
+</header>
+<div id="alerte"></div>
+<nav>
+  <button data-onglet="rapide" class="actif">Nettoyage rapide</button>
+  <button data-onglet="trier">À supprimer ?</button>
+  <button data-onglet="explorer">Explorer tout le disque</button>
+  <button data-onglet="gros">Plus gros fichiers</button>
+  <button data-onglet="icloud">iCloud</button>
+  <button data-onglet="systeme">Données système</button>
+</nav>
+<div class="disposition">
+  <aside id="details"><p class="sous">Clique sur un élément de la liste pour voir à quoi il sert, où il est stocké et ce que tu risques en le supprimant.</p></aside>
+  <main id="contenu"></main>
+</div>
+
+<div id="selection">
+  <strong id="sel-texte"></strong>
+  <button class="danger" id="btn-supprimer">Mettre à la Corbeille</button>
+  <button id="btn-deselect">Tout désélectionner</button>
+  <span class="sous">Rien n'est effacé tant que tu ne vides pas la Corbeille.</span>
+</div>
+<div id="fond-modal"><div class="modal" id="modal"></div></div>
+
+<script>
+const JETON = "__JETON__";
+let HOME = "";
+let onglet = "rapide";
+let CORBEILLE = 0;
+let dossierCourant = "/";
+const selection = new Map();  // chemin -> élément
+let cheminDetails = null;
+const NIVEAUX = { vert: "Sans risque", orange: "À vérifier", rouge: "Système : ne pas supprimer" };
+const CONSEILS = {
+  vert: "Tu peux le supprimer : il sera recréé automatiquement si une app en a besoin. Quitte l'app concernée avant.",
+  orange: "Supprimable, mais ce qui est dedans ne reviendra pas tout seul. Vérifie que tu n'en as plus besoin (ou qu'il est sauvegardé).",
+  rouge: "La suppression est bloquée par l'outil : macOS ou tes données essentielles en dépendent.",
+};
+const date = t => t ? new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "—";
+
+async function montrerDetails(chemin) {
+  cheminDetails = chemin;
+  document.querySelectorAll("tr[data-ligne]").forEach(tr => tr.classList.toggle("choisi", tr.dataset.ligne === chemin));
+  const a = $("#details");
+  a.innerHTML = `<p class="sous">Chargement…</p>`;
+  const d = await api("/api/details?chemin=" + encodeURIComponent(chemin));
+  if (cheminDetails !== chemin) return;
+  if (d.erreur) { a.innerHTML = `<p class="ko">${esc(d.erreur)}</p>`; return; }
+  vus.set(d.chemin, d);
+  const parent = d.chemin.replace(/\/[^/]*$/, "") || "/";
+  const provenance = (d.provenance || []).filter(Boolean).map(esc).join("<br>");
+  a.innerHTML = `<h2>${esc(d.nom)}${d.dossier ? "/" : ""}</h2>
+    <span class="niveau ${d.niveau}">${NIVEAUX[d.niveau]}</span>
+    ${d.pourquoi ? `<h3>Pourquoi il t'est proposé</h3><p><strong>${esc(d.categorie)}</strong> : ${esc(d.pourquoi)}</p>` : ""}
+    <h3>À quoi ça sert</h3><p>${esc(d.role)}</p>
+    <h3>Où c'est stocké</h3><p>${esc(d.emplacement)}</p>
+    <dl>
+      <dt>Dossier</dt><dd><a class="nom lien" data-ouvrir="${esc(parent)}">${esc(parent)}</a></dd>
+      <dt>Taille</dt><dd>${taille(d.taille)}${d.icloud ? ` (+ ${taille(d.icloud)} dans iCloud)` : ""}${d.nb ? ` · ${d.nb.toLocaleString("fr")} fichiers` : ""}</dd>
+      ${d.type ? `<dt>Type</dt><dd>${esc(d.type)}</dd>` : ""}
+      <dt>Créé</dt><dd>${date(d.cree)}</dd>
+      <dt>Modifié</dt><dd>${date(d.modifie)}</dd>
+      ${d.ouvert ? `<dt>Ouvert</dt><dd>${date(d.ouvert)}</dd>` : ""}
+      ${provenance ? `<dt>Provenance</dt><dd>${provenance}</dd>` : ""}
+    </dl>
+    <h3>Si tu le supprimes</h3>
+    <div class="risque risque-${d.niveau}"><p>${esc(d.explication)}</p><p class="sous">${esc(d.supprimable ? (d.pourquoi ? "Pas critique pour le Mac : la décision ne dépend que de toi. Il reste récupérable dans la Corbeille tant que tu ne la vides pas." : CONSEILS[d.niveau]) : (d.raison && d.raison !== d.explication ? d.raison : CONSEILS.rouge))}</p></div>
+    <div class="actions">
+      ${d.supprimable ? `<button class="petit" id="det-select">${selection.has(d.chemin) ? "Retirer de la sélection" : "Ajouter à la sélection"}</button>` : ""}
+      ${d.dans_icloud && d.taille > 0 ? `<button class="petit" data-liberer="${esc(d.chemin)}">Libérer l'espace local</button>` : ""}
+      <button class="petit" data-finder="${esc(d.chemin)}">Afficher dans le Finder</button>
+    </div>`;
+  const b = $("#det-select");
+  if (b) b.onclick = () => {
+    if (selection.has(d.chemin)) selection.delete(d.chemin); else selection.set(d.chemin, d);
+    majSelection(); montrerDetails(d.chemin);
+    const cb = document.querySelector(`input[data-sel="${CSS.escape(d.chemin)}"]`);
+    if (cb) cb.checked = selection.has(d.chemin);
+  };
+}
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function taille(o) {
+  if (o === null || o === undefined) return "—";
+  const u = ["o", "Ko", "Mo", "Go", "To"]; let i = 0;
+  while (o >= 1000 && i < u.length - 1) { o /= 1000; i++; }
+  return (i ? o.toFixed(o < 10 ? 1 : 0) : o) + " " + u[i];
+}
+
+async function api(chemin, corps) {
+  const opts = { headers: { "X-Jeton": JETON } };
+  if (corps !== undefined) {
+    opts.method = "POST"; opts.body = JSON.stringify(corps);
+    opts.headers["Content-Type"] = "application/json";
+  }
+  const r = await fetch(chemin, opts);
+  return r.json();
+}
+
+// ------------------------------------------------------------ état & scan
+let scanEnCours = false;
+async function rafraichirEtat() {
+  const e = await api("/api/etat");
+  HOME = e.home;
+  CORBEILLE = e.corbeille || 0;
+  const d = e.disque;
+  if (d.total) {
+    $("#barre-disque").style.width = (100 * d.utilise / d.total).toFixed(1) + "%";
+    $("#texte-disque").textContent = `${taille(d.utilise)} utilisés sur ${taille(d.total)} · ${taille(d.libre)} libres`;
+  }
+  const p = $("#progression");
+  if (e.statut === "en_cours") {
+    scanEnCours = true;
+    $("#btn-scan").disabled = true;
+    p.textContent = `Scan en cours : ${e.nb_fichiers.toLocaleString("fr")} fichiers, ${taille(e.octets)} · ${e.chemin_courant}`;
+    setTimeout(rafraichirEtat, 700);
+  } else {
+    $("#btn-scan").disabled = false;
+    if (e.statut === "termine") {
+      $("#btn-scan").textContent = "Relancer le scan";
+      const duree = Math.round(e.fin - e.debut);
+      p.textContent = `Dernier scan : ${e.nb_fichiers.toLocaleString("fr")} fichiers, ${taille(e.octets)} en ${duree} s.`;
+      if (scanEnCours) { scanEnCours = false; afficher(); }
+    } else {
+      p.textContent = "Lance un scan pour mesurer chaque dossier (quelques minutes).";
+    }
+  }
+  $("#alerte").innerHTML = e.inaccessibles > 0 ? `<div class="alerte"><strong>${e.inaccessibles} dossiers n'ont pas pu être lus.</strong>
+    Pour que l'outil voie vraiment tout : Réglages Système &gt; Confidentialité et sécurité &gt; Accès complet au disque,
+    active <em>Terminal</em>, puis relance l'outil et le scan. (Certains dossiers du système restent fermés même ainsi, c'est normal.)</div>` : "";
+}
+
+$("#btn-scan").onclick = async () => {
+  await api("/api/scanner", { racine: "/" });
+  scanEnCours = true;
+  rafraichirEtat();
+};
+
+// ------------------------------------------------------------ affichage
+function ligne(el, opts = {}) {
+  const coche = selection.has(el.chemin) ? "checked" : "";
+  const dis = el.supprimable ? "" : `disabled title="${esc(el.raison)}"`;
+  const nomCls = el.dossier ? "nom lien" : "nom";
+  const max = opts.max || 0;
+  const jauge = max && el.taille ? `<div class="jauge" style="width:${Math.max(1, 100 * el.taille / max)}%"></div>` : "";
+  const badges = (el.icloud ? `<span class="badge">${taille(el.icloud)} restés dans iCloud</span>` : "")
+    + (el.refuse ? `<span class="badge">accès refusé</span>` : "")
+    + (el.lien ? `<span class="badge">raccourci</span>` : "");
+  const liberer = el.dans_icloud && el.taille > 0
+    ? `<button class="petit" data-liberer="${esc(el.chemin)}" title="Garde le fichier dans iCloud, retire la copie du Mac">Libérer l'espace local</button>` : "";
+  return `<tr data-ligne="${esc(el.chemin)}" class="${el.chemin === cheminDetails ? "choisi" : ""}">
+    <td class="c"><input type="checkbox" data-sel="${esc(el.chemin)}" ${coche} ${dis}></td>
+    <td><i class="pastille ${el.niveau}"></i><span class="${nomCls}" ${el.dossier ? `data-ouvrir="${esc(el.chemin)}"` : ""}>${esc(el.nom)}${el.dossier ? "/" : ""}</span>${badges}
+      ${opts.chemin ? `<div class="chemin">${esc(el.chemin)}</div>` : ""}
+      <div class="expl">${esc(el.explication)}</div>${jauge}</td>
+    <td class="t">${taille(el.taille)}</td>
+    <td class="a">${liberer} <button class="petit" data-finder="${esc(el.chemin)}">Finder</button></td>
+  </tr>`;
+}
+
+const vus = new Map();  // chemin -> dernier élément affiché
+function tableau(liste, opts = {}) {
+  liste.forEach(e => vus.set(e.chemin, e));
+  if (!liste.length) return `<div class="vide">${opts.vide || "Rien à afficher."}</div>`;
+  const max = Math.max(...liste.map(e => e.taille || 0));
+  return `<table>${liste.map(el => ligne(el, { ...opts, max })).join("")}</table>`;
+}
+
+async function afficher() {
+  const c = $("#contenu");
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("actif", b.dataset.onglet === onglet));
+  c.innerHTML = `<div class="vide">Chargement…</div>`;
+  if (onglet === "rapide") {
+    const l = await api("/api/suggestions");
+    const total = l.reduce((a, e) => a + (e.taille || 0), 0);
+    c.innerHTML = `<p class="intro">Uniquement des caches, journaux et fichiers de compilation d'apps tierces : tout ce qui est ici est recréé automatiquement si besoin.
+      Les caches d'Apple (iCloud, Photos…), les zones système, les installeurs et tes fichiers n'apparaissent jamais ici.
+      Total : <strong>${taille(total)}</strong>. Quitte les apps concernées avant de supprimer leur cache.
+      <button class="petit" id="tout-cocher">Tout sélectionner</button></p>`
+      + (CORBEILLE > 1e6 ? `<div class="alerte" style="margin:0 0 12px">Ta Corbeille contient <strong>${taille(CORBEILLE)}</strong> : vide-la dans le Finder pour récupérer cette place.</div>` : "")
+      + tableau(l, { chemin: true, vide: "Lance d'abord un scan (bouton en haut)." });
+    const b = $("#tout-cocher");
+    if (b) b.onclick = () => { l.forEach(e => e.supprimable && selection.set(e.chemin, e)); majSelection(); afficher(); };
+  } else if (onglet === "trier") {
+    const groupes = await api("/api/a_trier");
+    const total = groupes.reduce((a, g) => a + g.total, 0);
+    c.innerHTML = `<p class="intro">Des fichiers <strong>sans importance pour le fonctionnement du Mac</strong>, mais que toi seul peux juger :
+      clique sur chacun pour voir à quoi il sert et d'où il vient, puis coche ceux dont tu n'as plus besoin. Total : <strong>${taille(total)}</strong>.
+      Rien n'est coché d'office.</p>`
+      + (groupes.length ? groupes.map(g => `<h3 style="margin:18px 0 4px">${esc(g.titre)} · ${taille(g.total)}</h3>
+        <p class="sous" style="margin:0 0 8px">${esc(g.texte)}</p>` + tableau(g.elements, { chemin: true })).join("")
+        : `<div class="vide">Lance d'abord un scan, ou il n'y a rien à trier.</div>`);
+  } else if (onglet === "explorer" || onglet === "icloud") {
+    if (onglet === "icloud" && !dossierCourant.startsWith(HOME + "/Library/Mobile Documents"))
+      dossierCourant = HOME + "/Library/Mobile Documents/com~apple~CloudDocs";
+    const r = await api("/api/dossier?chemin=" + encodeURIComponent(dossierCourant));
+    const morceaux = dossierCourant.split("/").filter(Boolean);
+    let acc = "";
+    const fil = [`<a data-ouvrir="/">Macintosh HD</a>`].concat(morceaux.map(m => {
+      acc += "/" + m; return `<a data-ouvrir="${esc(acc)}">${esc(m)}</a>`;
+    })).join(" / ");
+    const p = r.parent;
+    const intro = onglet === "icloud"
+      ? `<p class="intro">Ton iCloud Drive. <strong>« Mettre à la Corbeille » supprime le fichier sur tous tes appareils.</strong>
+         Pour gagner de la place sans rien perdre, utilise « Libérer l'espace local » : le fichier reste dans iCloud et se retélécharge à l'ouverture.
+         Pense aussi à activer « Optimiser le stockage du Mac » (Réglages Système &gt; ton nom &gt; iCloud &gt; iCloud Drive).</p>`
+      : `<p class="intro">Tous les fichiers du disque, triés par taille. Clique sur un dossier pour l'ouvrir.</p>`;
+    c.innerHTML = intro + `<div class="fil">${fil}</div>`
+      + (p ? `<p class="sous"><i class="pastille ${p.niveau}"></i>${esc(p.explication)} · ${taille(p.taille)}</p>` : "")
+      + (r.erreur ? `<div class="alerte">${esc(r.erreur)}</div>` : "")
+      + tableau(r.elements || [], { vide: "Dossier vide." })
+      + (r.tronque ? `<p class="sous">Seuls les 3 000 plus gros éléments sont affichés.</p>` : "");
+  } else if (onglet === "gros") {
+    const l = await api("/api/gros");
+    c.innerHTML = `<p class="intro">Les 300 plus gros fichiers du Mac, tous emplacements confondus.</p>`
+      + tableau(l, { chemin: true, vide: "Lance d'abord un scan." });
+  } else if (onglet === "systeme") {
+    const snaps = await api("/api/instantanes");
+    c.innerHTML = `<div class="intro" style="max-width:820px">
+      <p>La catégorie « Données système » de macOS regroupe des éléments que l'outil montre ailleurs ou qui ne sont pas des fichiers ordinaires :</p>
+      <ul>
+        <li><strong>Instantanés locaux Time Machine</strong> : ${snaps.length ? `${snaps.length} trouvé(s).` : "aucun trouvé."}
+            macOS les supprime tout seul quand la place manque. Pour les effacer toi-même : Terminal, <code>tmutil deletelocalsnapshots /</code>.
+            ${snaps.length ? `<br><span class="sous">${snaps.map(esc).join("<br>")}</span>` : ""}</li>
+        <li><strong>Mémoire virtuelle et image de veille</strong> (/System/Volumes/VM) : gérées par macOS, se vident au redémarrage. 🔴</li>
+        <li><strong>Fichiers temporaires</strong> (/private/var/folders) : un simple redémarrage fait le ménage. 🟠</li>
+        <li><strong>Caches</strong> (~/Library/Caches) : visibles dans « Nettoyage rapide ». 🟢</li>
+        <li><strong>Sauvegardes iPhone</strong> : ~/Library/Application Support/MobileSync/Backup. 🟠</li>
+        <li><strong>Mises à jour macOS en attente</strong> : installe-les ou laisse macOS les retirer.</li>
+      </ul>
+      <p>Les éléments 🔴 sont affichés pour que tu saches ce qui prend de la place, mais l'outil refuse de les supprimer.</p></div>`;
+  }
+}
+
+// ------------------------------------------------------------ sélection
+function majSelection() {
+  const n = selection.size;
+  const t = [...selection.values()].reduce((a, e) => a + (e.taille || 0), 0);
+  $("#selection").style.display = n ? "flex" : "none";
+  $("#sel-texte").textContent = `${n} élément(s) sélectionné(s) · ${taille(t)}`;
+}
+
+document.addEventListener("click", async ev => {
+  const t = ev.target;
+  if (t.dataset.onglet) { onglet = t.dataset.onglet; if (onglet === "explorer" && dossierCourant.includes("Mobile Documents")) dossierCourant = "/"; afficher(); }
+  else if (t.dataset.ouvrir) {
+    dossierCourant = t.dataset.ouvrir;
+    if (onglet !== "icloud" || !dossierCourant.startsWith(HOME + "/Library/Mobile Documents")) onglet = "explorer";
+    afficher();
+    montrerDetails(dossierCourant);
+  }
+  else if (t.dataset.finder) api("/api/finder", { chemin: t.dataset.finder });
+  else if (t.dataset.liberer) {
+    t.disabled = true; t.textContent = "…";
+    const r = await api("/api/liberer", { chemin: t.dataset.liberer });
+    t.textContent = r.ok ? "Libéré ✓" : "Échec";
+    if (!r.ok) t.title = r.message;
+  }
+  else if (!t.closest("input, button, a") && t.closest("tr[data-ligne]")) {
+    montrerDetails(t.closest("tr[data-ligne]").dataset.ligne);
+  }
+});
+
+document.addEventListener("change", async ev => {
+  const t = ev.target;
+  if (!t.dataset.sel) return;
+  const chemin = t.dataset.sel;
+  if (t.checked && vus.has(chemin)) selection.set(chemin, vus.get(chemin));
+  else selection.delete(chemin);
+  majSelection();
+});
+
+$("#btn-deselect").onclick = () => { selection.clear(); majSelection(); afficher(); };
+
+$("#btn-supprimer").onclick = () => {
+  const els = [...selection.values()];
+  const oranges = els.filter(e => e.niveau === "orange");
+  const icloud = els.filter(e => e.dans_icloud);
+  const total = els.reduce((a, e) => a + (e.taille || 0), 0);
+  $("#modal").innerHTML = `<h2>Mettre ${els.length} élément(s) à la Corbeille (${taille(total)}) ?</h2>
+    <ul>${els.map(e => `<li><i class="pastille ${e.niveau}"></i>${esc(e.chemin)} · ${taille(e.taille)}</li>`).join("")}</ul>
+    ${oranges.length ? `<div class="alerte" style="margin:10px 0"><strong>${oranges.length} élément(s) 🟠 à vérifier.</strong>
+      Ils contiennent des données ou réglages qui ne seront pas recréés. Tu pourras les récupérer depuis la Corbeille tant qu'elle n'est pas vidée.
+      <br><label><input type="checkbox" id="compris"> J'ai vérifié, je veux les supprimer</label></div>` : ""}
+    ${icloud.length ? `<div class="alerte" style="margin:10px 0"><strong>${icloud.length} élément(s) iCloud :</strong> ils seront supprimés sur tous tes appareils.</div>` : ""}
+    <p class="sous">L'espace est libéré quand tu vides la Corbeille (Finder &gt; Vider la Corbeille).</p>
+    <div class="actions"><button class="danger" id="confirmer" ${oranges.length ? "disabled" : ""}>Mettre à la Corbeille</button>
+    <button id="annuler">Annuler</button></div>`;
+  $("#fond-modal").style.display = "flex";
+  const comp = $("#compris");
+  if (comp) comp.onchange = () => { $("#confirmer").disabled = !comp.checked; };
+  $("#annuler").onclick = () => { $("#fond-modal").style.display = "none"; };
+  $("#confirmer").onclick = async () => {
+    $("#confirmer").disabled = true; $("#confirmer").textContent = "Suppression…";
+    const res = await api("/api/supprimer", { chemins: els.map(e => e.chemin) });
+    const libere = res.filter(r => r.ok).reduce((a, r) => a + r.taille, 0);
+    $("#modal").innerHTML = `<h2>${res.filter(r => r.ok).length} élément(s) mis à la Corbeille (${taille(libere)})</h2>
+      <ul>${res.map(r => `<li class="${r.ok ? "ok" : "ko"}">${r.ok ? "✓" : "✗"} ${esc(r.chemin)}${r.message ? " : " + esc(r.message) : ""}</li>`).join("")}</ul>
+      <p class="sous">Vide la Corbeille dans le Finder pour récupérer l'espace.</p>
+      <div class="actions"><button class="principal" id="fermer">Fermer</button></div>`;
+    res.filter(r => r.ok).forEach(r => selection.delete(r.chemin));
+    $("#fermer").onclick = () => { $("#fond-modal").style.display = "none"; majSelection(); afficher(); rafraichirEtat(); };
+  };
+};
+
+rafraichirEtat().then(afficher);
+</script>
+</body>
+</html>
