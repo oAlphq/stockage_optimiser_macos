@@ -165,10 +165,58 @@ def _reperer_a_trier(p, st, d):
         A_TRIER[p] = "oublies"
 
 
+# Dossiers « éditeur » de ~/Library (Application Support, Caches…) : ils ne
+# portent pas le nom d'une app mais celui de l'entreprise, et servent à
+# plusieurs de ses apps. Chaque entrée : préfixes d'identifiant, mots dans le nom.
+EDITEURS_DOSSIERS = {
+    "google": (("com.google.",), ("chrome", "google", "android studio")),
+    "microsoft": (("com.microsoft.",), ("microsoft", "onedrive", "visual studio")),
+    "adobe": (("com.adobe.",), ("adobe", "photoshop", "illustrator", "lightroom", "acrobat",
+                                "premiere", "after effects", "indesign", "creative cloud")),
+    "jetbrains": (("com.jetbrains.", "com.google.android.studio"),
+                  ("intellij", "pycharm", "webstorm", "clion", "rider", "goland", "phpstorm",
+                   "rubymine", "datagrip", "fleet", "toolbox", "android studio")),
+    "mozilla": (("org.mozilla.",), ("firefox", "thunderbird")),
+    "firefox": (("org.mozilla.",), ("firefox",)),
+    "thunderbird": (("org.mozilla.",), ("thunderbird",)),
+    "bravesoftware": (("com.brave.",), ("brave",)),
+    "code": (("com.microsoft.vscode",), ("visual studio code",)),
+    "autodesk": (("com.autodesk.",), ("autodesk", "autocad", "maya")),
+    "blackmagic design": (("com.blackmagic-design.",), ("davinci", "resolve")),
+    "unity": (("com.unity3d.",), ("unity",)),
+    "logitech": (("com.logi.", "com.logitech."), ("logitech", "logi options")),
+    "parallels": (("com.parallels.",), ("parallels",)),
+    "steam": (("com.valvesoftware.",), ("steam",)),
+    "epic": (("com.epicgames.",), ("epic games",)),
+    "discord": (("com.hnc.discord",), ("discord",)),
+    "slack": (("com.tinyspeck.",), ("slack",)),
+    "spotify": (("com.spotify.",), ("spotify",)),
+    "zoom.us": (("us.zoom.",), ("zoom",)),
+    "openai": (("com.openai.",), ("chatgpt", "codex")),
+    "anthropic": (("com.anthropic.",), ("claude",)),
+    "github": (("com.github.",), ("github",)),
+    "docker": (("com.docker.",), ("docker",)),
+}
+
+
 def _apps_installees():
     """Identifiants (com.editeur.app) et noms des apps installées."""
     ids, noms = set(), set()
     import plistlib
+
+    def lire(chemin_app, n):
+        noms.add(n[:-4].lower())
+        try:
+            with open(os.path.join(chemin_app, "Contents", "Info.plist"), "rb") as f:
+                info = plistlib.load(f)
+            if info.get("CFBundleIdentifier"):
+                ids.add(str(info["CFBundleIdentifier"]).lower())
+            for cle in ("CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"):
+                if info.get(cle):
+                    noms.add(str(info[cle]).lower())
+        except Exception:
+            pass
+
     for dossier in ("/Applications", "/Applications/Utilities", "/System/Applications",
                     "/System/Applications/Utilities", os.path.join(HOME, "Applications")):
         try:
@@ -176,19 +224,18 @@ def _apps_installees():
         except OSError:
             continue
         for n in entrees:
-            if not n.endswith(".app"):
-                continue
-            noms.add(n[:-4].lower())
-            try:
-                with open(os.path.join(dossier, n, "Contents", "Info.plist"), "rb") as f:
-                    info = plistlib.load(f)
-                if info.get("CFBundleIdentifier"):
-                    ids.add(info["CFBundleIdentifier"].lower())
-                for cle in ("CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"):
-                    if info.get(cle):
-                        noms.add(str(info[cle]).lower())
-            except Exception:
-                pass
+            chemin = os.path.join(dossier, n)
+            if n.endswith(".app"):
+                lire(chemin, n)
+            elif not n.startswith(".") and os.path.isdir(chemin) and n != "Utilities":
+                # Apps rangées dans un sous-dossier (ex. « Adobe Photoshop 2025/ »,
+                # « Chrome Apps.localized/ »).
+                try:
+                    for m in os.listdir(chemin):
+                        if m.endswith(".app"):
+                            lire(os.path.join(chemin, m), m)
+                except OSError:
+                    pass
     return ids, noms
 
 
@@ -201,11 +248,29 @@ def _reperer_restes():
         n = nom.lower()
         if n.startswith("com.apple.") or n.startswith("apple") or n in ids or n in noms:
             return True
+        if n in EDITEURS_DOSSIERS:
+            prefixes, mots = EDITEURS_DOSSIERS[n]
+            if any(i.startswith(p) for i in ids for p in prefixes):
+                return True
+            if any(m in x for x in noms for m in mots):
+                return True
         if any(i.startswith(n + ".") or n.startswith(i + ".") for i in ids):
             return True  # sous-composant d'une app installée (helper, extension…)
         if "." in n:
             return False
         return any(n in x or x in n for x in noms if len(x) > 3)
+
+    def contient_app_installee(chemin):
+        """Dossier éditeur inconnu dont un sous-dossier porte le nom d'une app installée."""
+        try:
+            sous = os.listdir(chemin)
+        except OSError:
+            return False
+        for s in sous[:50]:
+            s2 = s.lower()
+            if len(s2) > 3 and any(s2 == x or (len(x) > 3 and (s2 in x or x in s2)) for x in noms):
+                return True
+        return False
     lib = os.path.join(HOME, "Library")
     for sous, par_id in (("Containers", True), ("Application Support", False), ("Caches", None)):
         dossier = os.path.join(lib, sous)
@@ -227,6 +292,8 @@ def _reperer_restes():
                 continue
             taille = INDEX.get(chemin, [0])[0]
             if taille < 1024 * 1024 or installe(n):
+                continue
+            if "." not in n and contient_app_installee(chemin):
                 continue
             if regles.classer(chemin)[0] == regles.ROUGE:
                 continue
